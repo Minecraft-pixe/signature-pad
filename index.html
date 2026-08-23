@@ -1,0 +1,530 @@
+<!--
+  SIGNATURE PAD — single self-contained file, no build step, no external dependencies.
+
+  HOW TO HOST THIS (pick one, all free):
+  1. GitHub Pages: create a repo, drop this file in as index.html, enable Pages in repo settings.
+  2. SharePoint: upload as a Site Page / add via the "Embed" web part pointing to a hosted copy,
+     or upload to a document library and open it directly via its file URL.
+  3. Netlify/Vercel drop: drag this single file onto their free "instant deploy" upload page.
+
+  Once hosted, link to it from your Microsoft Forms question instructions, e.g.:
+  "Tap here to sign, then come back to this tab and upload the file it downloads."
+
+  Nothing on this page is ever sent anywhere — it draws to a <canvas> in the browser
+  and the PNG is generated and downloaded locally. No network calls, no analytics.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>Sign your name</title>
+<style>
+  :root {
+    --ledger: #E7EDE0;
+    --ledger-line: #93A683;
+    --paper: #FBFAF5;
+    --paper-edge: #E3E0D4;
+    --ink: #1C2B3A;
+    --ink-blue: #22406B;
+    --stamp: #A23B2E;
+    --text: #253226;
+    --text-muted: #63735E;
+    --focus: #22406B;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    min-height: 100%;
+    background: var(--ledger);
+    background-image:
+      repeating-linear-gradient(
+        var(--ledger),
+        var(--ledger) 27px,
+        color-mix(in srgb, var(--ledger-line) 22%, var(--ledger)) 28px
+      );
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  body {
+    display: flex;
+    justify-content: center;
+    padding: 32px 16px 56px;
+  }
+
+  .sheet {
+    width: 100%;
+    max-width: 460px;
+  }
+
+  .card {
+    background: var(--paper);
+    border: 1px solid var(--paper-edge);
+    border-radius: 10px;
+    box-shadow: 0 1px 2px rgba(28,43,58,0.06), 0 8px 24px rgba(28,43,58,0.08);
+    padding: 28px 24px 24px;
+  }
+
+  .eyebrow {
+    font-family: ui-monospace, "SF Mono", "Courier New", monospace;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin: 0 0 6px;
+  }
+
+  h1 {
+    font-family: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+    font-weight: 600;
+    font-size: 26px;
+    letter-spacing: -0.01em;
+    margin: 0 0 6px;
+    color: var(--ink);
+  }
+
+  .sub {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text-muted);
+    margin: 0 0 22px;
+  }
+
+  .pad-wrap {
+    position: relative;
+    border: 1.5px solid var(--paper-edge);
+    border-radius: 8px;
+    background:
+      linear-gradient(var(--paper), var(--paper));
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 220px;
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  .baseline {
+    position: absolute;
+    left: 20px;
+    right: 20px;
+    bottom: 44px;
+    border-bottom: 1.5px dashed color-mix(in srgb, var(--ink-blue) 35%, transparent);
+    pointer-events: none;
+  }
+
+  .baseline::before {
+    content: "×";
+    position: absolute;
+    left: -14px;
+    bottom: -13px;
+    font-size: 15px;
+    color: color-mix(in srgb, var(--ink-blue) 55%, transparent);
+    font-family: Georgia, serif;
+  }
+
+  .placeholder {
+    position: absolute;
+    left: 20px;
+    bottom: 52px;
+    font-family: Georgia, serif;
+    font-style: italic;
+    font-size: 15px;
+    color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 12px;
+    gap: 12px;
+  }
+
+  .ink-choices {
+    display: flex;
+    gap: 8px;
+  }
+
+  .ink-dot {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    padding: 0;
+    cursor: pointer;
+    position: relative;
+  }
+  .ink-dot[data-color="ink"] { background: var(--ink); }
+  .ink-dot[data-color="ink-blue"] { background: var(--ink-blue); }
+  .ink-dot.active { border-color: var(--focus); box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px color-mix(in srgb, var(--focus) 40%, transparent); }
+  .ink-dot:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+  .btn-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  button.text-btn {
+    background: none;
+    border: none;
+    font-size: 13px;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 6px 8px;
+    border-radius: 6px;
+  }
+  button.text-btn:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  button.text-btn:disabled { opacity: 0.35; cursor: default; }
+  button.text-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+  .actions {
+    margin-top: 18px;
+    display: flex;
+    gap: 10px;
+  }
+
+  .btn-primary {
+    flex: 1;
+    background: var(--ink-blue);
+    color: #fff;
+    border: none;
+    border-radius: 7px;
+    padding: 13px 16px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.08s ease, background 0.15s ease, opacity 0.15s ease;
+  }
+  .btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ink-blue) 88%, black); }
+  .btn-primary:active:not(:disabled) { transform: scale(0.98); }
+  .btn-primary:disabled { opacity: 0.4; cursor: default; }
+  .btn-primary:focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
+
+  .success {
+    margin-top: 18px;
+    padding: 16px 16px 14px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ledger) 55%, white);
+    border: 1px solid color-mix(in srgb, var(--ledger-line) 45%, transparent);
+    display: none;
+  }
+  .success.show { display: block; animation: rise 0.25s ease; }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .stamp-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .stamp {
+    flex: none;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    border: 2.5px solid var(--stamp);
+    color: var(--stamp);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: ui-monospace, "SF Mono", monospace;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-align: center;
+    transform: rotate(-8deg);
+    opacity: 0.9;
+  }
+  .stamp.animate { animation: stamp-thump 0.4s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes stamp-thump {
+    0% { transform: rotate(-8deg) scale(2.2); opacity: 0; }
+    60% { opacity: 0.95; }
+    100% { transform: rotate(-8deg) scale(1); opacity: 0.9; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stamp.animate { animation: none; }
+    .success.show { animation: none; }
+  }
+
+  .success-text { font-size: 14px; line-height: 1.5; }
+  .success-text strong { color: var(--ink); }
+
+  .steps {
+    margin: 10px 0 0;
+    padding-left: 18px;
+    font-size: 13.5px;
+    line-height: 1.7;
+    color: var(--text-muted);
+  }
+
+  .footnote {
+    margin-top: 18px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-muted);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<div class="sheet">
+  <div class="card">
+    <p class="eyebrow">Signature capture</p>
+    <h1>Sign your name</h1>
+    <p class="sub">Draw your signature below, save it, then switch back to your form and upload the file.</p>
+
+    <div class="pad-wrap">
+      <canvas id="pad" aria-label="Signature drawing area — draw with your finger, mouse, or stylus" role="img"></canvas>
+      <div class="baseline"></div>
+      <div class="placeholder" id="placeholder">Sign above the line</div>
+    </div>
+
+    <div class="toolbar">
+      <div class="ink-choices" role="group" aria-label="Ink color">
+        <button class="ink-dot active" data-color="ink" aria-label="Black ink" aria-pressed="true"></button>
+        <button class="ink-dot" data-color="ink-blue" aria-label="Blue ink" aria-pressed="false"></button>
+      </div>
+      <div class="btn-row">
+        <button class="text-btn" id="undoBtn" disabled>Undo</button>
+        <button class="text-btn" id="clearBtn" disabled>Clear</button>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn-primary" id="saveBtn" disabled>Save signature</button>
+    </div>
+
+    <div class="success" id="success">
+      <div class="stamp-row">
+        <div class="stamp" id="stamp">SIGNED</div>
+        <div class="success-text"><strong>Saved.</strong> <span id="filename"></span> was downloaded.</div>
+      </div>
+      <ol class="steps">
+        <li>Find the file in your Downloads (or Photos, on some phones).</li>
+        <li>Switch back to the tab with your form.</li>
+        <li>Upload it to the signature question.</li>
+      </ol>
+      <div class="actions" style="margin-top:14px;">
+        <button class="text-btn" id="signAgainBtn" style="border:1px solid var(--paper-edge); border-radius:7px; flex:1; padding:10px;">Sign again</button>
+      </div>
+    </div>
+
+    <p class="footnote">Nothing you draw here is uploaded or stored anywhere. The image only leaves this page when you save it, straight to your device.</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  const canvas = document.getElementById('pad');
+  const ctx = canvas.getContext('2d');
+  const placeholder = document.getElementById('placeholder');
+  const saveBtn = document.getElementById('saveBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const undoBtn = document.getElementById('undoBtn');
+  const success = document.getElementById('success');
+  const stamp = document.getElementById('stamp');
+  const filenameEl = document.getElementById('filename');
+  const signAgainBtn = document.getElementById('signAgainBtn');
+  const inkDots = document.querySelectorAll('.ink-dot');
+
+  let dpr = Math.max(window.devicePixelRatio || 1, 1);
+  let strokes = [];      // finished strokes, each an array of {x,y}
+  let currentStroke = null;
+  let drawing = false;
+  let currentColor = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim();
+  let hasSignature = false;
+
+  function sizeCanvas() {
+    if (hasSignature) return; // don't resize once someone has started signing
+    const rect = canvas.getBoundingClientRect();
+    const cssHeight = 220;
+    canvas.style.height = cssHeight + 'px';
+    dpr = Math.max(window.devicePixelRatio || 1, 1);
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(cssHeight * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    redrawAll();
+  }
+
+  function redrawAll() {
+    ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+    strokes.forEach(drawStroke);
+  }
+
+  function drawStroke(stroke) {
+    if (stroke.points.length < 2) return;
+    ctx.strokeStyle = stroke.color;
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+    for (let i = 1; i < stroke.points.length; i++) {
+      ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+    }
+    ctx.stroke();
+  }
+
+  function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  function setHasSignature(val) {
+    hasSignature = val;
+    saveBtn.disabled = !val;
+    clearBtn.disabled = !val;
+    undoBtn.disabled = !val;
+    placeholder.style.opacity = val ? '0' : '1';
+  }
+
+  function pointerDown(e) {
+    canvas.setPointerCapture(e.pointerId);
+    drawing = true;
+    const p = getPos(e);
+    currentStroke = { color: currentColor, points: [p] };
+    ctx.strokeStyle = currentColor;
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+  }
+
+  function pointerMove(e) {
+    if (!drawing) return;
+    const p = getPos(e);
+    currentStroke.points.push(p);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  }
+
+  function pointerUp() {
+    if (!drawing) return;
+    drawing = false;
+    if (currentStroke && currentStroke.points.length > 1) {
+      strokes.push(currentStroke);
+      setHasSignature(true);
+    }
+    currentStroke = null;
+  }
+
+  canvas.addEventListener('pointerdown', pointerDown);
+  canvas.addEventListener('pointermove', pointerMove);
+  canvas.addEventListener('pointerup', pointerUp);
+  canvas.addEventListener('pointercancel', pointerUp);
+  canvas.addEventListener('pointerleave', pointerUp);
+
+  clearBtn.addEventListener('click', () => {
+    strokes = [];
+    redrawAll();
+    setHasSignature(false);
+    hideSuccess();
+  });
+
+  undoBtn.addEventListener('click', () => {
+    strokes.pop();
+    redrawAll();
+    if (strokes.length === 0) setHasSignature(false);
+  });
+
+  inkDots.forEach(dot => {
+    dot.addEventListener('click', () => {
+      inkDots.forEach(d => { d.classList.remove('active'); d.setAttribute('aria-pressed', 'false'); });
+      dot.classList.add('active');
+      dot.setAttribute('aria-pressed', 'true');
+      const varName = '--' + dot.dataset.color;
+      currentColor = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+    });
+  });
+
+  function hideSuccess() {
+    success.classList.remove('show');
+    stamp.classList.remove('animate');
+  }
+
+  function trimmedPngDataUrl() {
+    // Render at device resolution, then find the bounding box of non-transparent pixels
+    const w = canvas.width, h = canvas.height;
+    const imgData = ctx.getImageData(0, 0, w, h).data;
+    let minX = w, minY = h, maxX = 0, maxY = 0;
+    let found = false;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const alpha = imgData[(y * w + x) * 4 + 3];
+        if (alpha > 10) {
+          found = true;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (!found) return null;
+    const pad = 24;
+    minX = Math.max(0, minX - pad);
+    minY = Math.max(0, minY - pad);
+    maxX = Math.min(w, maxX + pad);
+    maxY = Math.min(h, maxY + pad);
+
+    const out = document.createElement('canvas');
+    out.width = maxX - minX;
+    out.height = maxY - minY;
+    out.getContext('2d').drawImage(canvas, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+    return out.toDataURL('image/png');
+  }
+
+  saveBtn.addEventListener('click', () => {
+    const dataUrl = trimmedPngDataUrl();
+    if (!dataUrl) return;
+
+    const date = new Date();
+    const stamp10 = date.toISOString().slice(0, 10);
+    const name = `signature-${stamp10}.png`;
+
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    filenameEl.textContent = name;
+    success.classList.add('show');
+    stamp.classList.remove('animate');
+    void stamp.offsetWidth; // restart animation
+    stamp.classList.add('animate');
+  });
+
+  signAgainBtn.addEventListener('click', () => {
+    strokes = [];
+    hasSignature = false;
+    sizeCanvas();
+    setHasSignature(false);
+    hideSuccess();
+  });
+
+  window.addEventListener('resize', sizeCanvas);
+  sizeCanvas();
+})();
+</script>
+
+</body>
+</html>
